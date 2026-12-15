@@ -9,8 +9,6 @@ export interface BandHost {
   readonly output: GainNode | null;
   readonly noiseBuffer: AudioBuffer | null;
   readonly muted: boolean;
-  /** ?offset=ms（正の値で音を早める） */
-  readonly offsetMs: number;
 }
 
 /** 合図の音（前振り）。engine.ts の CueSound と同じ形 */
@@ -26,6 +24,9 @@ export interface BandRequest {
   clock: Clock;
   /** 今の時刻（clock と同じ時計、ms） */
   now: number;
+  /** ステージ中は譜面の 0 ms を AudioContext の固定時刻に置く。 */
+  audioZero?: number | null;
+  startPosition?: number;
   /** 小節ごとのセクション名（'count' はカウント、'end' は締め） */
   form: readonly string[];
   /** form をくり返す */
@@ -183,16 +184,6 @@ export class Band {
     }
   }
 
-  /** 遅れの補正（秒）。出力の遅れの分だけ早めに鳴らして、判定の時刻に聞こえるようにする */
-  private latency(ctx: AudioContext): number {
-    const out = Number.isFinite(ctx.outputLatency) ? ctx.outputLatency : 0;
-    const base = Number.isFinite(ctx.baseLatency) ? ctx.baseLatency : 0;
-    return Math.max(0, Math.min(0.15, out + base)) + this.host.offsetMs / 1000;
-  }
-  private toAudio(ms: number): number {
-    return this.anchor.audio + (ms - this.anchor.clock) / 1000;
-  }
-
   play(req: BandRequest): void {
     this.wanted = true;
     const ctx = this.host.context;
@@ -201,36 +192,39 @@ export class Band {
       if (this.bus) this.stop();
       return;
     }
-    const { clock, now } = req;
+    const { clock, now, audioZero } = req;
+    if (audioZero === null) return;
     if (req.track !== this.track || !this.bus) {
       this.stop();
       this.track = req.track;
       this.start(ctx, out);
       this.anchor = { clock: now, audio: ctx.currentTime };
-      this.nextStep = Math.ceil(stepAt(clock, now));
+      this.nextStep = Math.max(0, Math.ceil(stepAt(clock, req.startPosition ?? now)));
       this.cueIdx = 0;
     }
     this.song = req.song;
-    // 一時停止などで時計がずれたら、今の時刻に合わせ直す
-    if (Math.abs(this.toAudio(now) - ctx.currentTime) > 0.05) this.anchor = { clock: now, audio: ctx.currentTime };
-    const cur = stepAt(clock, now);
-    if (this.nextStep < cur - 1) this.nextStep = Math.ceil(cur);
-    const lat = this.latency(ctx);
-    const horizon = now + LOOKAHEAD_MS;
+    // メニュー曲は画面の時計で進める。ステージではステージの固定時刻で予約する。
+    let zero = audioZero ?? this.anchor.audio - this.anchor.clock / 1000;
+    if (audioZero === undefined && Math.abs(zero + now / 1000 - ctx.currentTime) > 0.05) {
+      this.anchor = { clock: now, audio: ctx.currentTime };
+      zero = ctx.currentTime - now / 1000;
+    }
+    const earliest = Math.max(req.startPosition ?? -Infinity, (ctx.currentTime - zero) * 1000 - 10);
+    const horizon = (ctx.currentTime - zero) * 1000 + LOOKAHEAD_MS;
+    this.nextStep = Math.max(this.nextStep, Math.ceil(stepAt(clock, earliest)));
     const total = req.form.length * STEPS_PER_BAR;
     while (msAt(clock, this.nextStep) <= horizon) {
       if (!req.loop && this.nextStep >= total) break;
       const ms = msAt(clock, this.nextStep);
-      const when = this.toAudio(ms) - lat;
-      if (when >= ctx.currentTime - 0.01) this.scheduleStep(ctx, req, this.nextStep, ms, Math.max(ctx.currentTime, when));
+      this.scheduleStep(ctx, req, this.nextStep, ms, Math.max(ctx.currentTime, zero + ms / 1000));
       this.nextStep++;
     }
     const cues = req.cues;
     if (cues) {
-      while (this.cueIdx < cues.length && cues[this.cueIdx]!.ms < now - 20) this.cueIdx++;
+      while (this.cueIdx < cues.length && cues[this.cueIdx]!.ms < earliest) this.cueIdx++;
       while (this.cueIdx < cues.length && cues[this.cueIdx]!.ms <= horizon) {
         const c = cues[this.cueIdx++]!;
-        this.cueTick(ctx, Math.max(ctx.currentTime, this.toAudio(c.ms) - lat), c.kind);
+        this.cueTick(ctx, Math.max(ctx.currentTime, zero + c.ms / 1000), c.kind);
       }
     }
     // 古いコードの記録を捨てる

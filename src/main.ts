@@ -152,7 +152,7 @@ let specialLunch = false;
 let chartSeed = 1;
 
 // --- 時計 -------------------------------------------------------------------
-/** 画面の時計（ms）。毎フレーム実時間の差（上限 200ms）を足す。一時停止中は進めない */
+/** 画面の時計（ms）。プレイ中は曲に同期し、一時停止中は進めない。 */
 let clock = 0;
 let lastReal = performance.now();
 
@@ -272,9 +272,10 @@ function bgmFor(): SongName | null {
 function localNow(): number {
   return clock - stageOrigin;
 }
-/** 入力の時刻（ステージの時計）。最後のフレームからの実時間を足して、フレームの間に押した瞬間に合わせる */
-function inputNow(): number {
-  return localNow() + Math.min(50, Math.max(0, performance.now() - lastReal));
+/** 入力イベントが発生した瞬間をステージの時刻に変換する。 */
+function inputNow(event?: Event): number {
+  const now = performance.now();
+  return audio.stage.inputAt(event?.timeStamp ?? now, now);
 }
 function toClock(r: NoteReaction): Reaction {
   return { ...r, at: r.at + stageOrigin, until: r.until + stageOrigin };
@@ -369,8 +370,11 @@ function tick(): void {
   // タブ復帰時などに大きな経過時間で判定が狂わないよう、1 フレームは 200ms までにする
   const step = Math.min(200, Math.max(0, real - lastReal));
   lastReal = real;
-  if (state !== 'pause') clock += step;
-  if (state !== 'play' || !game) return;
+  if (state !== 'play' || !game) {
+    if (state !== 'pause') clock += step;
+    return;
+  }
+  clock = stageOrigin + audio.stage.update(audio.context, real);
   game.update(localNow());
   flush();
   if (finishAt >= 0 && clock - finishAt >= 700) {
@@ -384,6 +388,8 @@ function tick(): void {
       song: stageSongs[idx],
       clock: game.clock,
       now: localNow(),
+      audioZero: audio.stage.audioZero,
+      startPosition: audio.stage.startPosition,
       form: game.chart.sections,
       loop: false,
       thin: game.thin,
@@ -644,6 +650,8 @@ function play(): void {
   resetArt();
   game = new RhythmGame(idx, { difficulty, specialLunch, seed: chartSeed }, acc);
   stageOrigin = clock;
+  if (!mute) audio.unlock();
+  audio.stage.start(audio.context, 0, performance.now());
   finishAt = -1;
   stageTrack = `stage:${idx}:${stageSerial++}`;
   flush();
@@ -737,30 +745,34 @@ function finishBonus(): void {
 }
 
 /** 押した */
-function down(): void {
+function down(event: Event): void {
   if (state !== 'play' || !game || game.held || finishAt >= 0) return;
-  const hit = game.down(inputNow());
+  const hit = game.down(inputNow(event));
   flush();
   // どの音符にも当たらない空振りも、0.1 秒以内に音で返す
   if (!hit && !audio.band.ghost()) sound(300, 0.03, 'triangle');
 }
 
 /** 離した */
-function up(): void {
+function up(event?: Event): void {
   if (state !== 'play' || !game) return;
-  game.up(inputNow());
+  game.up(inputNow(event));
   flush();
   if (!game.held) endSustain();
 }
 
 function pause(): void {
   if (state === 'play') {
+    clock = stageOrigin + audio.stage.update(audio.context, performance.now());
     up();
     endSustain();
+    audio.stopMusic();
     state = 'pause';
     overlay('一時停止', '妻「ちゃんと休んでね。」', '再開', () => {
       // 時計は止めてあるので、続きから進める（曲は止めた位置から合わせ直す）
+      if (!mute) audio.unlock();
       lastReal = performance.now();
+      audio.stage.start(audio.context, localNow(), lastReal);
       state = 'play';
       overEl.hidden = true;
       actBtn.hidden = false;
@@ -857,7 +869,7 @@ for (const el of [actBtn, cv] as HTMLElement[]) {
     } catch {
       // キャプチャできなくても操作は続ける
     }
-    if (state === 'play') down();
+    if (state === 'play') down(e);
     else if (el === actBtn || state === 'title') action();
   });
   el.addEventListener('pointerup', up);
@@ -874,17 +886,16 @@ window.addEventListener('keydown', (e) => {
     if (a && root.contains(a) && ['BUTTON', 'SELECT', 'INPUT'].includes(a.tagName) && state !== 'play') return;
     e.preventDefault();
     if (!e.repeat) {
-      if (state === 'play') down();
+      if (state === 'play') down(e);
       else action();
     }
   }
   if (e.code === 'Escape') pause();
 });
 window.addEventListener('keyup', (e) => {
-  if (e.code === 'Space') up();
+  if (e.code === 'Space') up(e);
 });
 window.addEventListener('blur', () => {
-  up();
   if (state === 'play') pause();
 });
 // タブが隠れたら一時停止する

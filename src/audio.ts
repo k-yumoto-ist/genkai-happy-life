@@ -5,6 +5,7 @@
 
 import { Band, type BandRequest } from './audio/band';
 import { SONGS, type SongName } from './audio/songs';
+import { StageTransport } from './audio/transport';
 
 /** 全体の音量（0〜1） */
 const MASTER = 0.9;
@@ -22,7 +23,7 @@ class AudioSystem {
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   muted = true;
-  readonly offsetMs = OFFSET_MS;
+  readonly stage = new StageTransport(OFFSET_MS);
   /** バンド（すべての BGM） */
   readonly band = new Band(this);
   /** setBgm() で流し続ける曲 */
@@ -50,7 +51,7 @@ class AudioSystem {
         }
         this.noiseBuf = buf;
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') void this.ctx.resume().catch(() => {});
     } catch {
       // 音が使えない環境でもゲームは続ける
       this.ctx = null;

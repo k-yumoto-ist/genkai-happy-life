@@ -368,7 +368,6 @@ export class RhythmGame {
   down(now: number): boolean {
     if (this.held || this.done) return false;
     this.update(now);
-    now = this.now;
     if (this.done) return false;
     this.held = true;
     this.jumpAt = now;
@@ -432,7 +431,6 @@ export class RhythmGame {
   /** 離した */
   up(now: number): void {
     this.update(now);
-    now = this.now;
     const k = this.holdNote;
     if (this.held && k >= 0 && this.state[k] === 'active') {
       const kind = this.chart.notes[k]!.kind;
