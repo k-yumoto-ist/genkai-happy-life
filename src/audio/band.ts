@@ -24,14 +24,14 @@ export interface BandRequest {
   startPosition?: number;
   /** 小節ごとのセクション名（'count' はカウント、'end' は締め） */
   form: readonly string[];
-  /** この小節を見本と本番で 2 回演奏する。 */
-  listenBar?: number;
   /** form をくり返す */
   loop: boolean;
   /** この区間はハイハットだけにする（空気が凍った） */
   thin?: { from: number; to: number } | null;
   /** 譜面から作った演奏のアクセント。キーは判定と同じステップ番号。 */
   accents?: ReadonlyMap<number, RhythmAccent>;
+  /** 標準譜面ではキックを補い、拍の頭を聴き取りやすくする。 */
+  steadyBeat?: boolean;
 }
 
 /** 何ms 先まで予約するか */
@@ -208,7 +208,7 @@ export class Band {
     const earliest = Math.max(req.startPosition ?? -Infinity, (ctx.currentTime - zero) * 1000 - 10);
     const horizon = (ctx.currentTime - zero) * 1000 + LOOKAHEAD_MS;
     this.nextStep = Math.max(this.nextStep, Math.ceil(stepAt(clock, earliest)));
-    const total = (req.form.length + (req.listenBar === undefined ? 0 : 1)) * STEPS_PER_BAR;
+    const total = req.form.length * STEPS_PER_BAR;
     while (msAt(clock, this.nextStep) <= horizon) {
       if (!req.loop && this.nextStep >= total) break;
       const ms = msAt(clock, this.nextStep);
@@ -231,8 +231,7 @@ export class Band {
   private scheduleStep(ctx: AudioContext, req: BandRequest, step: number, ms: number, when: number): void {
     const bar = Math.floor(step / STEPS_PER_BAR);
     const s = step % STEPS_PER_BAR;
-    const musicBar = req.listenBar !== undefined && bar > req.listenBar ? bar - 1 : bar;
-    const at = sectionAt(req.form, musicBar, req.loop);
+    const at = sectionAt(req.form, bar, req.loop);
     if (!at) return;
     // 伴奏と同じ予約時刻に鳴らす。演出で伴奏を絞っても操作の目印は残す。
     const accent = req.accents?.get(step);
@@ -275,7 +274,9 @@ export class Band {
       else if (s === 14) this.tom(ctx, when, 130);
       else this.snare(ctx, when, 1);
     } else {
-      if (d.k[s] === 'x') this.kick(ctx, when, s % 4 === 0 ? 1 : 0.85);
+      const onBeat = s % STEPS_PER_BEAT === 0;
+      if (d.k[s] === 'x') this.kick(ctx, when, onBeat ? 1 : 0.85);
+      else if (req.steadyBeat && onBeat) this.kick(ctx, when, 0.55);
       const sn = d.s[s];
       if (sn === 'x') this.snare(ctx, when, 1);
       else if (sn === 'g') this.snare(ctx, when, 0.25);

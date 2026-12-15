@@ -164,7 +164,7 @@ export class RhythmGame {
     this.stage = stage;
     this.opt = opt;
     this.acc = acc;
-    this.chart = chartFor(stage, { specialLunch: opt.specialLunch, seed: opt.seed ?? 1 });
+    this.chart = chartFor(stage, { specialLunch: opt.specialLunch, seed: opt.seed ?? 1, offbeats: opt.difficulty.offbeats });
     this.clock = chartClock(this.chart, LEAD_MS);
     this.n = this.chart.notes.length;
     this.w = hitWindow(opt.difficulty);
@@ -184,20 +184,11 @@ export class RhythmGame {
       return cueBoundary(prevEnd, this.start[c.notes[0]!]!, this.beat);
     });
     const accents = new Map<number, RhythmAccent>();
-    const listen = this.chart.listen;
-    if (listen) {
-      for (const step of listen.steps) accents.set(step, 'tap');
-    }
-    const listenFrom = listen ? listen.bar * STEPS_PER_BAR : -2 * STEPS_PER_BAR;
-    const responseFrom = listenFrom + STEPS_PER_BAR;
-    const responseTo = responseFrom + STEPS_PER_BAR;
     let previousEnd = -Infinity;
     for (const note of this.chart.notes) {
       // 裏拍に離れて置かれた入力は、同じ拍の位置で 1 拍前に短い前振りを入れる。
       const pickup = note.step - STEPS_PER_BEAT;
-      const inResponse = note.step >= responseFrom && note.step < responseTo;
-      const pickupInDemo = pickup >= listenFrom && pickup < responseTo;
-      if (!inResponse && !pickupInDemo && note.kind !== 'wait' && note.step % STEPS_PER_BEAT !== 0 &&
+      if (note.kind !== 'wait' && note.step % STEPS_PER_BEAT !== 0 &&
           pickup >= STEPS_PER_BAR && pickup >= previousEnd + STEPS_PER_BEAT / 2) {
         accents.set(pickup, 'pickup');
       }
@@ -269,15 +260,8 @@ export class RhythmGame {
   beatAt(now = this.now): number {
     return stepAt(this.clock, now) / 4;
   }
-  listening(now: number): boolean {
-    const listen = this.chart.listen;
-    if (!listen) return false;
-    return now >= msAt(this.clock, listen.bar * STEPS_PER_BAR) &&
-      now < msAt(this.clock, (listen.bar + 1) * STEPS_PER_BAR);
-  }
   /** 入力やリリースの瞬間だけ光らせる。BGM の拍はレーン下の拍の点で表示する。 */
   actionPulse(now: number): boolean {
-    if (this.listening(now)) return false;
     const step = Math.floor(stepAt(this.clock, now));
     const accent = this.accents.get(step);
     return !!accent && accent !== 'wait' && accent !== 'pickup' && now - msAt(this.clock, step) < 65;
@@ -389,7 +373,7 @@ export class RhythmGame {
 
   /** 押した。何かの音符に反応したら true（どの音符にも当たらない空振りなら false） */
   down(now: number): boolean {
-    if (this.held || this.done || this.listening(now)) return false;
+    if (this.held || this.done) return false;
     this.update(now);
     if (this.done) return false;
     this.held = true;
