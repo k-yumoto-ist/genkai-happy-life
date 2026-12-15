@@ -19,8 +19,8 @@ export interface Difficulty {
   label: string;
   /** クリアに必要な成功の割合（音符の数に対して） */
   clearRate: number;
-  /** 裏拍や 16 分音符を含む譜面を使う */
-  offbeats: boolean;
+  /** 裏拍から始まるフレーズや 16 分音符を含む譜面を使う */
+  advancedRhythm: boolean;
   /** 判定の幅の倍率（標準 ±110ms） */
   windowScale: number;
   /** 連打の回数の上乗せ */
@@ -91,9 +91,9 @@ export const incidents: [string, string][] = [
 ];
 
 export const difficulties: Difficulty[] = [
-  { label: '標準', offbeats: false, clearRate: 0.65, windowScale: 1, mashExtra: 0, bowTolerance: 27, lane: true },
-  { label: 'ハード', offbeats: true, clearRate: 0.8, windowScale: 0.75, mashExtra: 1, bowTolerance: 20, lane: false },
-  { label: '激ムズ', offbeats: true, clearRate: 0.9, windowScale: 0.55, mashExtra: 3, bowTolerance: 13, lane: false },
+  { label: '標準', advancedRhythm: false, clearRate: 0.65, windowScale: 1, mashExtra: 0, bowTolerance: 27, lane: true },
+  { label: 'ハード', advancedRhythm: true, clearRate: 0.8, windowScale: 0.75, mashExtra: 1, bowTolerance: 20, lane: false },
+  { label: '激ムズ', advancedRhythm: true, clearRate: 0.9, windowScale: 0.55, mashExtra: 3, bowTolerance: 13, lane: false },
 ];
 
 /** ゴミ出しの挑戦回数（プレイ時間の上限 playBudgetMs は rhythm/charts.ts で譜面の長さから計算する） */

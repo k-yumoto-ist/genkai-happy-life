@@ -164,7 +164,7 @@ export class RhythmGame {
     this.stage = stage;
     this.opt = opt;
     this.acc = acc;
-    this.chart = chartFor(stage, { specialLunch: opt.specialLunch, seed: opt.seed ?? 1, offbeats: opt.difficulty.offbeats });
+    this.chart = chartFor(stage, { specialLunch: opt.specialLunch, seed: opt.seed ?? 1, advancedRhythm: opt.difficulty.advancedRhythm });
     this.clock = chartClock(this.chart, LEAD_MS);
     this.n = this.chart.notes.length;
     this.w = hitWindow(opt.difficulty);

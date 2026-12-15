@@ -394,7 +394,7 @@ function tick(): void {
       loop: false,
       thin: game.thin,
       accents: game.accents,
-      steadyBeat: !difficulty.offbeats,
+      steadyBeat: !difficulty.advancedRhythm,
     });
   }
 }
@@ -518,7 +518,7 @@ function title(): void {
   difficulties.forEach((d, i) => {
     const option = document.createElement('option');
     option.value = String(i);
-    const rhythm = d.offbeats ? '裏拍あり' : '表拍のみ';
+    const rhythm = d.advancedRhythm ? '裏拍・16分' : '表拍から';
     option.textContent = `${d.label}・${rhythm}（${Math.round(d.clearRate * 100)}%）`;
     select.append(option);
   });
@@ -621,7 +621,7 @@ function intro(): void {
   game = null;
   resetArt();
   // 見本の場面は、譜面の合図から選ぶ
-  const chart = chartFor(idx, { specialLunch, seed: chartSeed, offbeats: difficulty.offbeats });
+  const chart = chartFor(idx, { specialLunch, seed: chartSeed, advancedRhythm: difficulty.advancedRhythm });
   const cue = demoCue(chart, introPoses[idx]);
   artCue = cue;
   cueIndex = chart.cues.indexOf(cue);

@@ -8,6 +8,8 @@
 //   h  長押しの始まり              b  お辞儀の始まり（押して、角度の拍数ぶん伸ばし、拍で離す）
 //   r  連打の始まり（太鼓の達人の黄色い音符。区間の中で何回でも叩く）
 //   =  前の h / b / r を伸ばす（次の小節の頭から書けば、小節をまたいで伸ばせる）
+//
+// 標準の裏拍は、同じ拍の頭に x がある 8 分音符の続き（x.+.）に限る。
 import { ST, bonusAttempts, durations, lunchTopics, stages, type RoundType } from '../data';
 import { STEPS_PER_BAR, msAt, type Clock } from './conductor';
 
@@ -65,7 +67,7 @@ export interface CueSpec {
 }
 
 export interface ChartOptions {
-  offbeats: boolean;
+  advancedRhythm: boolean;
   specialLunch: boolean;
   /** 乱数の種（トイレの扉が開く位置） */
   seed: number;
@@ -80,13 +82,13 @@ export class ChartBuilder {
     private readonly stage: number,
     private readonly bpm: number,
     private readonly base: RoundType,
-    private readonly offbeats: boolean,
+    private readonly advancedRhythm: boolean,
     private readonly swing = 0,
   ) {}
 
   /** 1 小節を足す。specs は新しい合図に順に割り当てる（足りなければくり返す）。 */
   bar(section: string, advanced: string, specs: CueSpec | CueSpec[] = {}, standard = advanced): this {
-    const pattern = this.offbeats ? advanced : standard;
+    const pattern = this.advancedRhythm ? advanced : standard;
     if (pattern.length !== STEPS_PER_BAR) throw new Error(`譜面は 16 文字: ${pattern}`);
     const list = Array.isArray(specs) ? specs : [specs];
     const barIndex = this.sections.length;
@@ -156,44 +158,44 @@ function seeded(seed: number): () => number {
 }
 
 // --- ステージごとの譜面 ----------------------------------------------------------------
-function alarm(offbeats: boolean): Chart {
+function alarm(advancedRhythm: boolean): Chart {
   const [a, b, c, d] = stages[ST.alarm]!.words as [string, string, string, string];
   const morning = [{ word: a, pose: 0 }, { word: b, pose: 1 }, { word: c, pose: 2 }, { word: d, pose: 0 }];
   // 3〜4 の場面は針が逆回転する（二度寝の誘惑）
   const rewind = [{ word: '二度寝の誘惑！', pose: 3 }, { word: 'スヌーズ！', pose: 4 }];
-  return new ChartBuilder(ST.alarm, stageBpm[ST.alarm]!, 'beat', offbeats)
+  return new ChartBuilder(ST.alarm, stageBpm[ST.alarm]!, 'beat', advancedRhythm)
     .bar('A', 'x.......x.......', morning)
     .bar('A', 'x.......x.......', morning.slice(2))
     .bar('A', 'x...x...x.......', morning)
     .bar('A', 'x...x...x...x...', morning)
     .bar('B', 'x...x...x...x...', rewind)
-    .bar('B', 'x...x.x.x...x.x.', rewind, 'x...x...x...x...')
-    .bar('B', 'x.x.x.x.x...x...', rewind, 'x...x...x...x...')
-    .bar('B', 'x...x...x.x.x...', rewind, 'x...x...x...x...')
-    .bar('C', 'x...x.+.x...x.+.', morning, 'x...x...x...+...')
-    .bar('C', 'x...x.+.x.+.x...', morning, 'x...x...+...x...')
-    .bar('C', 'x.+.x.+.x.+.x...', morning, 'x...x...x...x...')
-    .bar('C', 'x...x...x.+.+...', morning, 'x...x...x...+...')
+    .bar('B', 'x...x.x.x...x.x.', rewind, 'x...x.+.x...x...')
+    .bar('B', 'x.x.x.x.x...x...', rewind, 'x.+.x...x...x...')
+    .bar('B', 'x...x...x.x.x...', rewind, 'x...x...x.+.x...')
+    .bar('C', 'x...x.+.x...x.+.', morning, 'x...x.+.x...x...')
+    .bar('C', 'x...x.+.x.+.x...', morning)
+    .bar('C', 'x.+.x.+.x.+.x...', morning, 'x.+.x...x.+.x...')
+    .bar('C', 'x...x...x.+.+...', morning, 'x...x...x.+.....')
     .bar('D', 'r===============', { word: '巨大目覚ましを殴れ！', goal: 6, pose: 5, twist: true })
     .bar('E', 'x...............', { word: '止まれー！', pose: 0 })
     .build();
 }
 
-function dash(offbeats: boolean): Chart {
+function dash(advancedRhythm: boolean): Chart {
   const o = (word: string): CueSpec => ({ word });
   const [poo, yan, bike, banana, pigeon, cone] = stages[ST.dash]!.words.map(o) as [CueSpec, CueSpec, CueSpec, CueSpec, CueSpec, CueSpec];
-  return new ChartBuilder(ST.dash, stageBpm[ST.dash]!, 'jump', offbeats)
+  return new ChartBuilder(ST.dash, stageBpm[ST.dash]!, 'jump', advancedRhythm)
     .bar('A', 'x.......x.......', [poo, banana])
     .bar('A', 'x.......x.......', [cone, pigeon])
     .bar('A', 'x...x...x.......', [poo, banana, cone])
-    .bar('A', 'x.......x.+.....', [pigeon, yan], 'x.......x...+...')
-    .bar('B', 'x.+.....x.......', [yan, poo], 'x...+...x.......')
+    .bar('A', 'x.......x.+.....', [pigeon, yan])
+    .bar('B', 'x.+.....x.......', [yan, poo])
     .bar('B', '..x.....x.......', [bike, banana], 'x.......x.......')
-    .bar('B', 'x...x...x.+.....', [cone, pigeon, yan], 'x...x...x...+...')
+    .bar('B', 'x...x...x.+.....', [cone, pigeon, yan])
     .bar('B', '..x.....x...x...', [bike, poo, banana], 'x.......x...x...')
     .bar('C', 'x...x...x...x...', [poo, cone, pigeon, banana])
-    .bar('C', 'x.+.x...x.+.x...', [yan, pigeon, yan, cone], 'x...x...x...x...')
-    .bar('C', 'x...x...x.x.x...', [banana, poo, pigeon, cone, poo], 'x...x...x...x...')
+    .bar('C', 'x.+.x...x.+.x...', [yan, pigeon, yan, cone])
+    .bar('C', 'x...x...x.x.x...', [banana, poo, pigeon, cone, poo], 'x...x...x.+.x...')
     .bar('C', '..x...x.x.......', [bike, banana, cone], 'x...x...x.......')
     .bar('D', 'r===============', { word: '客先の椅子が逃げた！', goal: 10, twist: true })
     .bar('D', '================')
@@ -201,10 +203,10 @@ function dash(offbeats: boolean): Chart {
     .build();
 }
 
-function train(offbeats: boolean): Chart {
+function train(advancedRhythm: boolean): Chart {
   const w = stages[ST.train]!.words.map((word) => ({ word }));
   const gate = { word: '改札にタッチ！', type: 'beat' as const };
-  return new ChartBuilder(ST.train, stageBpm[ST.train]!, 'hold', offbeats)
+  return new ChartBuilder(ST.train, stageBpm[ST.train]!, 'hold', advancedRhythm)
     .bar('A', 'h=======........', w[0]!)
     .bar('A', 'h=======........', w[1]!)
     .bar('A', 'h===....h===....', [w[2]!, w[3]!])
@@ -213,19 +215,19 @@ function train(offbeats: boolean): Chart {
     .bar('B', 'h===....h===....', [w[3]!, w[0]!])
     .bar('B', 'h===============', w[2]!)
     .bar('C', 'x.......x.......', gate)
-    .bar('C', 'x...x...x.x.x...', gate, 'x...x...x...x...')
+    .bar('C', 'x...x...x.x.x...', gate, 'x...x...x.+.x...')
     .bar('D', 'r===============', { word: '残高不足！ チャージ！', goal: 8, twist: true })
     .bar('E', 'x...............', gate)
     .build();
 }
 
-function bow(offbeats: boolean): Chart {
+function bow(advancedRhythm: boolean): Chart {
   const col = { word: '同僚', goal: 25 };
   const boss = { word: '部長', goal: 45 };
   const pres = { word: '社長', goal: 90 };
   const chair = { word: '会長', goal: 180, twist: true };
   const phone = { word: '電話中' };
-  return new ChartBuilder(ST.bow, stageBpm[ST.bow]!, 'bow', offbeats, stageSwing[ST.bow])
+  return new ChartBuilder(ST.bow, stageBpm[ST.bow]!, 'bow', advancedRhythm, stageSwing[ST.bow])
     .bar('A', 'b===....b===....', col)
     .bar('A', 'b=======o.......', [boss, phone])
     .bar('A', 'b===....b=======', [col, boss])
@@ -239,36 +241,36 @@ function bow(offbeats: boolean): Chart {
     .build();
 }
 
-function work(offbeats: boolean): Chart {
+function work(advancedRhythm: boolean): Chart {
   const g = (group: number, word: string): CueSpec => ({ word, group, pose: group });
   const words = ['メンションの嵐', '承認依頼', '承認を送る', 'ミュートしたまま待つ', '仕様変更：新しいボタン', '金曜の本番反映は待つ'];
   const W = words.map((w, i) => g(i, w));
-  return new ChartBuilder(ST.work, stageBpm[ST.work]!, 'beat', offbeats)
+  return new ChartBuilder(ST.work, stageBpm[ST.work]!, 'beat', advancedRhythm)
     .bar('A', 'x..x..x...x.x...', W[0]!, 'x...x...x...x...')
     .bar('A', 'x..x..x.x.x.....', W[0]!, 'x...x...x...x...')
-    .bar('A', 'x...x...x.x...x.', W[1]!, 'x...x...x...x...')
-    .bar('A', 'x.x...x.x.x...x.', W[1]!, 'x...x...x...x...')
-    .bar('B', '..x...x...x.x+..', W[2]!, 'x...x...x...+...')
+    .bar('A', 'x...x...x.x...x.', W[1]!, 'x...x...x.+.x...')
+    .bar('A', 'x.x...x.x.x...x.', W[1]!, 'x.+.x...x...x...')
+    .bar('B', '..x...x...x.x+..', W[2]!, 'x...x...x...x.+.')
     .bar('B', 'o..o..o.........', W[3]!, 'o...o...o.......')
-    .bar('B', 'x..x..x.x.x.x...', W[2]!, 'x...x...x...x...')
+    .bar('B', 'x..x..x.x.x.x...', W[2]!, 'x...x.+.x...x...')
     .bar('B', 'o...o...o...o...', W[3]!)
-    .bar('C', 'x++.....x++.....', { ...W[4]!, twist: true }, 'x...+...x...+...')
-    .bar('C', 'x++.....x++.x...', W[4]!, 'x...+...x...x...')
+    .bar('C', 'x++.....x++.....', { ...W[4]!, twist: true }, 'x.+.....x.+.....')
+    .bar('C', 'x++.....x++.x...', W[4]!, 'x.+.....x.+.x...')
     .bar('D', 'x...o...x...o...', [g(5, '承認を送る'), W[5]!])
-    .bar('D', 'x.x.o...x.x.o...', offbeats ? [g(5, '承認を送る'), g(5, '承認を送る'), W[5]!] : [g(5, '承認を送る'), W[5]!], 'x...o...x...o...')
+    .bar('D', 'x.x.o...x.x.o...', advancedRhythm ? [g(5, '承認を送る'), g(5, '承認を送る'), W[5]!] : [g(5, '承認を送る'), W[5]!], 'x...o...x...o...')
     .bar('E', 'o...............', g(3, 'オンライン飲み会：ミュートのまま待つ'))
     .build();
 }
 
-function toilet(seed: number, offbeats: boolean): Chart {
+function toilet(seed: number, advancedRhythm: boolean): Chart {
   const rnd = seeded(seed ^ 0x51ed);
-  const b = new ChartBuilder(ST.toilet, stageBpm[ST.toilet]!, 'beat', offbeats);
+  const b = new ChartBuilder(ST.toilet, stageBpm[ST.toilet]!, 'beat', advancedRhythm);
   const word = '緑の空室に滑り込め';
   // 3 小節目以降は扉が開く拍をランダムに選ぶ（前の扉から 2 拍以上あける）。
   b.bar('A', 'x.......x.......', { word });
   b.bar('A', 'x...........x...', { word });
   let prev = 2 * STEPS_PER_BAR + 12;
-  const spots = offbeats ? [2, 3, 6, 7, 10, 11, 14] : [0, 4, 8, 12];
+  const spots = advancedRhythm ? [2, 3, 6, 7, 10, 11, 14] : [0, 4, 8, 12];
   for (let i = 0; i < 10; i++) {
     const barStart = (3 + i) * STEPS_PER_BAR;
     const ok = spots.filter((s) => barStart + s >= prev + 8);
@@ -281,57 +283,57 @@ function toilet(seed: number, offbeats: boolean): Chart {
   return b.build();
 }
 
-function lunch(special: boolean, offbeats: boolean): Chart {
+function lunch(special: boolean, advancedRhythm: boolean): Chart {
   const g = (group: number): CueSpec => ({ word: lunchTopics[group] ?? '', group });
   const last: CueSpec = special ? { word: '光る瞬間に蓋を開ける', group: 5, special: true, twist: true } : g(5);
   const last2: CueSpec = special ? { ...last, twist: false } : g(5);
-  return new ChartBuilder(ST.lunch, stageBpm[ST.lunch]!, 'beat', offbeats)
+  return new ChartBuilder(ST.lunch, stageBpm[ST.lunch]!, 'beat', advancedRhythm)
     .bar('A', '..x...x...x...x.', g(0), 'x...x...x...x...')
     .bar('A', '..x...x...x.x.x.', g(0), 'x...x...x...x...')
-    .bar('A', 'x.....x.x.....x.', g(1), 'x...x...x...x...')
-    .bar('A', 'x.....x.x...x...', g(1), 'x...x...x...x...')
+    .bar('A', 'x.....x.x.....x.', g(1), 'x...x.+.x...x...')
+    .bar('A', 'x.....x.x...x...', g(1), 'x.+.x...x.+.x...')
     .bar('B', 'o...o...o.o.o...', g(2), 'o...o...o...o...')
-    .bar('B', '..x...x.x.x...x.', g(3), 'x...x...x...x...')
-    .bar('B', '..x.x...x...x.x.', g(3), 'x...x...x...x...')
+    .bar('B', '..x...x.x.x...x.', g(3), 'x...x...x.+.x...')
+    .bar('B', '..x.x...x...x.x.', g(3), 'x.+.x...x...x.+.')
     .bar('B', 'o.......o...o...', g(2))
     .bar('C', 'x.......x.......', g(4))
     .bar('C', 'x...x...x.......', g(4))
-    .bar('C', 'x.+.+...x.+.+...', [last, last2], 'x...+...x...+...')
-    .bar('C', 'x.+.+...x.+.+...', last2, 'x...+...x...+...')
+    .bar('C', 'x.+.+...x.+.+...', [last, last2], 'x.+.....x.+.....')
+    .bar('C', 'x.+.+...x.+.+...', last2, 'x.+.....x.+.....')
     .bar('E', 'x...............', last2)
     .build();
 }
 
-function boss(offbeats: boolean): Chart {
+function boss(advancedRhythm: boolean): Chart {
   const w = stages[ST.boss]!.words;
   const a = w.slice(0, 4).map((word, i) => ({ word, pose: i }));
   const form = { word: '第二形態：最終確認フォーム', pose: 6 };
   const chat = { word: 'チャットへの返信は待つ！', pose: 9 };
-  return new ChartBuilder(ST.boss, stageBpm[ST.boss]!, 'boss', offbeats)
+  return new ChartBuilder(ST.boss, stageBpm[ST.boss]!, 'boss', advancedRhythm)
     .bar('A', 'x...x...x...x...', a)
-    .bar('A', 'x...x...x.x.x...', a, 'x...x...x...x...')
-    .bar('A', 'x.x.x...x.x.x...', a, 'x...x...x...x...')
-    .bar('A', 'x..x..x.x..x..x.', a, 'x...x...x...x...')
+    .bar('A', 'x...x...x.x.x...', a, 'x...x...x.+.x...')
+    .bar('A', 'x.x.x...x.x.x...', a, 'x.+.x...x...x...')
+    .bar('A', 'x..x..x.x..x..x.', a, 'x...x.+.x...x...')
     .bar('C', 'x...x...x...x...', [{ ...form, twist: true }, form])
-    .bar('C', 'x..x..x.x..x..x.', form, 'x...x...x...x...')
-    .bar('C', 'x.x.x.x.x.x.x...', form, 'x...x...x...x...')
+    .bar('C', 'x..x..x.x..x..x.', form, 'x...x.+.x...x...')
+    .bar('C', 'x.x.x.x.x.x.x...', form, 'x.+.x...x.+.x...')
     .bar('D', 'o...x...o...x...', [chat, form])
-    .bar('D', 'o.o.x...o...x.x.', offbeats ? [chat, chat, form, chat, form] : [chat, form], 'o...x...o...x...')
+    .bar('D', 'o.o.x...o...x.x.', advancedRhythm ? [chat, chat, form, chat, form] : [chat, form], 'o...x...o...x...')
     .bar('E', 'r===============', { word: '最終確認フォームを押し返せ！', goal: 8, pose: 11 })
     .bar('E', 'x...............', { word: w[4] ?? '定時退社拳！', pose: 11 })
     .build();
 }
 
-function extra(offbeats: boolean): Chart {
+function extra(advancedRhythm: boolean): Chart {
   const [bag, crow, step, truck, , depot] = stages[ST.extra]!.words.map((word) => ({ word })) as CueSpec[];
   const recycle = { word: '資源ゴミ！ 捨てるな！' };
-  return new ChartBuilder(ST.extra, stageBpm[ST.extra]!, 'jump', offbeats)
+  return new ChartBuilder(ST.extra, stageBpm[ST.extra]!, 'jump', advancedRhythm)
     .bar('A', 'x.......x.......', [bag!, crow!])
     .bar('A', 'x...x...x.......', [step!, truck!, bag!])
     .bar('B', 'x...o...x...o...', [bag!, recycle])
     .bar('B', 'o...x...x...o...', [recycle, crow!, step!, recycle])
-    .bar('C', 'x...x...x.x.x...', [bag!, crow!, step!, truck!, bag!], 'x...x...x...x...')
-    .bar('C', 'x.x.x...x...x...', [crow!, bag!, step!, truck!, crow!], 'x...x...x...x...')
+    .bar('C', 'x...x...x.x.x...', [bag!, crow!, step!, truck!, bag!], 'x...x...x.+.x...')
+    .bar('C', 'x.x.x...x...x...', [crow!, bag!, step!, truck!, crow!], 'x.+.x...x...x...')
     .bar('E', 'x...............', depot!)
     .build();
 }
@@ -340,28 +342,28 @@ function extra(offbeats: boolean): Chart {
 export function chartFor(stage: number, o: ChartOptions): Chart {
   switch (stage) {
     case ST.alarm:
-      return alarm(o.offbeats);
+      return alarm(o.advancedRhythm);
     case ST.dash:
-      return dash(o.offbeats);
+      return dash(o.advancedRhythm);
     case ST.train:
-      return train(o.offbeats);
+      return train(o.advancedRhythm);
     case ST.bow:
-      return bow(o.offbeats);
+      return bow(o.advancedRhythm);
     case ST.work:
-      return work(o.offbeats);
+      return work(o.advancedRhythm);
     case ST.toilet:
-      return toilet(o.seed, o.offbeats);
+      return toilet(o.seed, o.advancedRhythm);
     case ST.lunch:
-      return lunch(o.specialLunch, o.offbeats);
+      return lunch(o.specialLunch, o.advancedRhythm);
     case ST.boss:
-      return boss(o.offbeats);
+      return boss(o.advancedRhythm);
     default:
-      return extra(o.offbeats);
+      return extra(o.advancedRhythm);
   }
 }
 
 // どちらの譜面もステージの小節数は同じなので、所要時間は標準譜面から計算する。
-const plain: ChartOptions = { specialLunch: false, seed: 1, offbeats: false };
+const plain: ChartOptions = { specialLunch: false, seed: 1, advancedRhythm: false };
 /** 譜面の時計（origin はステージの頭からの ms） */
 export function chartClock(chart: Chart, origin: number): Clock {
   return { bpm: chart.bpm, swing: chart.swing, origin };
