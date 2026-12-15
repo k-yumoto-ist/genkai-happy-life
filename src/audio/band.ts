@@ -1,7 +1,8 @@
 // バンドの音源と予約（fire-salesman-happy-life から移植）。音源ファイルは使わず、ドラム、ベース、ギター、ブラス、鍵盤をすべて WebAudio で合成する。
 // 毎フレーム play() を呼ぶと、拍の時計（rhythm/conductor.ts）で 150ms 先までの音を予約する。頼まれなかったフレームの終わりに止める。
 // 全体をコンプレッサーに通して、音量のばらつきと耳が痛くなる音を抑える。
-import { STEPS_PER_BAR, msAt, stepAt, stepMs, type Clock } from '../rhythm/conductor';
+import type { RhythmAccent } from '../rhythm/charts';
+import { STEPS_PER_BAR, STEPS_PER_BEAT, msAt, stepAt, stepMs, type Clock } from '../rhythm/conductor';
 import { midiOf, parseChord, type Chord, type CompVoice, type LeadVoice, type Section, type Song } from './songs';
 
 export interface BandHost {
@@ -9,12 +10,6 @@ export interface BandHost {
   readonly output: GainNode | null;
   readonly noiseBuffer: AudioBuffer | null;
   readonly muted: boolean;
-}
-
-/** 合図の音（前振り）。engine.ts の CueSound と同じ形 */
-export interface CueTick {
-  ms: number;
-  kind: 'tap' | 'wait' | 'hold' | 'bow' | 'roll';
 }
 
 export interface BandRequest {
@@ -33,7 +28,8 @@ export interface BandRequest {
   loop: boolean;
   /** この区間はハイハットだけにする（空気が凍った） */
   thin?: { from: number; to: number } | null;
-  cues?: readonly CueTick[];
+  /** 譜面から作った演奏のアクセント。キーは判定と同じステップ番号。 */
+  accents?: ReadonlyMap<number, RhythmAccent>;
 }
 
 /** 何ms 先まで予約するか */
@@ -98,7 +94,6 @@ export class Band {
   private curve: Float32Array<ArrayBuffer> | null = null;
   private track = '';
   private nextStep = 0;
-  private cueIdx = 0;
   private anchor = { clock: 0, audio: 0 };
   private wanted = false;
   private song: Song | null = null;
@@ -200,7 +195,6 @@ export class Band {
       this.start(ctx, out);
       this.anchor = { clock: now, audio: ctx.currentTime };
       this.nextStep = Math.max(0, Math.ceil(stepAt(clock, req.startPosition ?? now)));
-      this.cueIdx = 0;
     }
     this.song = req.song;
     // メニュー曲は画面の時計で進める。ステージではステージの固定時刻で予約する。
@@ -218,14 +212,6 @@ export class Band {
       const ms = msAt(clock, this.nextStep);
       this.scheduleStep(ctx, req, this.nextStep, ms, Math.max(ctx.currentTime, zero + ms / 1000));
       this.nextStep++;
-    }
-    const cues = req.cues;
-    if (cues) {
-      while (this.cueIdx < cues.length && cues[this.cueIdx]!.ms < earliest) this.cueIdx++;
-      while (this.cueIdx < cues.length && cues[this.cueIdx]!.ms <= horizon) {
-        const c = cues[this.cueIdx++]!;
-        this.cueTick(ctx, Math.max(ctx.currentTime, zero + c.ms / 1000), c.kind);
-      }
     }
     // 古いコードの記録を捨てる
     while (this.chords.length > 1 && this.chords[1]![0] <= ctx.currentTime) this.chords.shift();
@@ -245,6 +231,9 @@ export class Band {
     const s = step % STEPS_PER_BAR;
     const at = sectionAt(req.form, bar, req.loop);
     if (!at) return;
+    // 伴奏と同じ予約時刻に鳴らす。演出で伴奏を絞っても操作の目印は残す。
+    const accent = req.accents?.get(step);
+    if (accent) this.rhythmAccent(ctx, when, accent, s % STEPS_PER_BEAT === 0);
     const song = req.song;
     const sd = stepMs(song.bpm) / 1000;
     if (at.name === 'count') {
@@ -559,22 +548,36 @@ export class Band {
     if (this.send) env.connect(this.send);
   }
 
-  /** 合図の音（前振り） */
-  private cueTick(ctx: AudioContext, when: number, kind: CueTick['kind']): void {
+  /** 曲に重ねる短い打音。前振り、待つ音、離す音はタップの音と区別する。 */
+  private rhythmAccent(ctx: AudioContext, when: number, accent: RhythmAccent, onBeat: boolean): void {
     const bus = this.bus;
     if (!bus) return;
-    if (kind === 'wait') {
-      // 「ブッ」: 押さないで
-      this.osc(ctx, 'square', 130, when, 0.12, this.filter(ctx, 'lowpass', 900, 1, this.gain(ctx, bus, when, 0.12, 0.003, 0.04, 0.07)));
-    } else if (kind === 'hold' || kind === 'bow') {
-      const o = this.osc(ctx, 'sine', 700, when, 0.14, this.gain(ctx, bus, when, 0.16, 0.004, 0, 0.13));
-      o.frequency.exponentialRampToValueAtTime(1400, when + 0.12);
-    } else if (kind === 'roll') {
-      for (let i = 0; i < 3; i++) this.tom(ctx, when + i * 0.05, 240 - i * 30);
-    } else {
-      // 木魚の「コッ」
-      this.osc(ctx, 'sine', 1250, when, 0.05, this.gain(ctx, bus, when, 0.22, 0.001, 0, 0.045));
-      this.osc(ctx, 'triangle', 2500, when, 0.03, this.gain(ctx, bus, when, 0.06, 0.001, 0, 0.02));
+    switch (accent) {
+      case 'tap': {
+        this.osc(ctx, 'sine', 1250, when, 0.042, this.gain(ctx, bus, when, onBeat ? 0.19 : 0.23, 0.001, 0, 0.037));
+        this.osc(ctx, 'triangle', 2500, when, 0.024, this.gain(ctx, bus, when, 0.055, 0.001, 0, 0.02));
+        break;
+      }
+      case 'hold':
+      case 'bow': {
+        const o = this.osc(ctx, 'sine', 740, when, 0.075, this.gain(ctx, bus, when, 0.21, 0.001, 0.01, 0.06));
+        o.frequency.exponentialRampToValueAtTime(1120, when + 0.055);
+        break;
+      }
+      case 'release': {
+        const o = this.osc(ctx, 'triangle', 1120, when, 0.065, this.gain(ctx, bus, when, 0.16, 0.001, 0.01, 0.05));
+        o.frequency.exponentialRampToValueAtTime(620, when + 0.05);
+        break;
+      }
+      case 'roll':
+        this.tom(ctx, when, 240);
+        break;
+      case 'wait':
+        this.osc(ctx, 'sine', 220, when, 0.065, this.gain(ctx, bus, when, 0.14, 0.002, 0.01, 0.05));
+        break;
+      case 'pickup':
+        this.osc(ctx, 'triangle', 880, when, 0.04, this.gain(ctx, bus, when, 0.095, 0.001, 0, 0.037));
+        break;
     }
   }
 

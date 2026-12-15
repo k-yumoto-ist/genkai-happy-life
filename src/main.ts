@@ -393,7 +393,7 @@ function tick(): void {
       form: game.chart.sections,
       loop: false,
       thin: game.thin,
-      cues: game.cueSounds,
+      accents: game.accents,
     });
   }
 }
@@ -405,7 +405,7 @@ function canRetryExtra(): boolean {
   return activeStageMs + extraReplayMs() + endingBudget <= playBudgetMs;
 }
 
-/** ACTION ボタンの文言と色。拍の頭で縁が光る */
+/** ACTION ボタンの文言と色。操作のタイミングで縁が光る。 */
 function updateButton(): void {
   if (!game) return;
   const now = localNow();
@@ -426,7 +426,7 @@ function updateButton(): void {
     cueType = wait ? 'wait' : 'go';
     // 仕様変更の場面では、ボタンが左右に逃げる
     if (idx === ST.work && game.group() === 4) spec = game.cueIndex % 2 ? 'right' : 'left';
-    if (beatBounce(beatPhase(game.clock, now)) > 0.35) beat = '1';
+    if (game.actionPulse(now)) beat = '1';
   }
   if (actBtn.textContent !== label) actBtn.textContent = label;
   if (actBtn.dataset.cue !== cueType) actBtn.dataset.cue = cueType;
@@ -1689,7 +1689,7 @@ function drawPanel(now: number): void {
     const pxPerMs = (640 - jx - 12) / bar;
     const cy = ly + lh / 2;
     R(0, ly, 640, lh, '#3a3150');
-    R(jx - 2, ly - 3, 4, lh + 6, beatBounce(beat - Math.floor(beat)) > 0.3 ? gold : paper);
+    R(jx - 2, ly - 3, 4, lh + 6, game.actionPulse(ln) ? gold : paper);
     const xOf = (ms: number) => jx + (ms - ln) * pxPerMs;
     for (let k = 0; k < game.n; k++) {
       const st = game.noteState(k);

@@ -12,6 +12,7 @@ import { ST, bonusAttempts, durations, lunchTopics, stages, type RoundType } fro
 import { STEPS_PER_BAR, msAt, type Clock } from './conductor';
 
 export type NoteKind = 'tap' | 'wait' | 'hold' | 'bow' | 'roll';
+export type RhythmAccent = NoteKind | 'release' | 'pickup';
 
 export interface Note {
   /** 始まりのステップ（カウントの小節の頭から数える） */

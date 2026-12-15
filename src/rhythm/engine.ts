@@ -3,8 +3,8 @@
 // 描画も DOM も音も使わない。音と演出は events に積み、main.ts がつなぐ。
 // 時刻はステージの時計（ms）。一時停止中は main.ts が時計を進めないので、ここでは一時停止を気にしない。
 import { ST, type Difficulty, type RoundType } from '../data';
-import { LEAD_MS, chartClock, chartDurationMs, chartFor, type Chart, type Cue, type Note, type NoteKind } from './charts';
-import { STEPS_PER_BAR, beatMs, msAt, stepAt, type Clock } from './conductor';
+import { LEAD_MS, chartClock, chartDurationMs, chartFor, type Chart, type Cue, type Note, type NoteKind, type RhythmAccent } from './charts';
+import { STEPS_PER_BAR, STEPS_PER_BEAT, beatMs, msAt, stepAt, type Clock } from './conductor';
 
 /** 絵（main.ts の sceneArt）に渡す、今の合図の内容 */
 export interface Round {
@@ -117,12 +117,6 @@ export function cueBoundary(prevEnd: number, nextStart: number, beat: number): n
   return prevEnd + Math.min(gap * 0.4, beat * 0.75);
 }
 
-/** 曲のための合図の音（前振り）。合図の最初の音符の 1 拍前に鳴らす（前の音符が 1 拍以内にあるときは鳴らさない） */
-export interface CueSound {
-  ms: number;
-  kind: NoteKind;
-}
-
 export class RhythmGame {
   readonly stage: number;
   readonly opt: RhythmOptions;
@@ -136,7 +130,7 @@ export class RhythmGame {
   readonly rw: number;
   readonly beat: number;
   readonly endMs: number;
-  readonly cueSounds: CueSound[];
+  readonly accents: ReadonlyMap<number, RhythmAccent>;
   now = 0;
   good = 0;
   bad = 0;
@@ -189,14 +183,21 @@ export class RhythmGame {
       const prevEnd = Math.max(...prev.notes.map((k) => this.end[k]!));
       return cueBoundary(prevEnd, this.start[c.notes[0]!]!, this.beat);
     });
-    this.cueSounds = [];
-    let prevMs = -1e9;
-    for (const c of this.chart.cues) {
-      const k = c.notes[0]!;
-      const ms = this.start[k]!;
-      if (ms - prevMs > this.beat * 1.01) this.cueSounds.push({ ms: ms - this.beat, kind: this.chart.notes[k]!.kind });
-      prevMs = Math.max(...c.notes.map((j) => this.end[j]!));
+    const accents = new Map<number, RhythmAccent>();
+    let previousEnd = -Infinity;
+    for (const note of this.chart.notes) {
+      // 裏拍に離れて置かれた入力は、同じ拍の位置で 1 拍前に短い前振りを入れる。
+      const pickup = note.step - STEPS_PER_BEAT;
+      if (note.kind !== 'wait' && note.step % STEPS_PER_BEAT !== 0 &&
+          pickup >= STEPS_PER_BAR && pickup >= previousEnd + STEPS_PER_BEAT / 2) {
+        accents.set(pickup, 'pickup');
+      }
+      // 「待つ」と長押し・お辞儀の終了が重なったら、離す音を優先する。
+      if (note.kind !== 'wait' || !accents.has(note.step)) accents.set(note.step, note.kind);
+      if (note.kind === 'hold' || note.kind === 'bow') accents.set(note.end, 'release');
+      previousEnd = Math.max(previousEnd, note.end);
     }
+    this.accents = accents;
     this.events.push({ type: 'cue', index: 0, firstInGroup: true });
   }
 
@@ -258,6 +259,12 @@ export class RhythmGame {
   /** 拍の位置（小数）。カウントの小節の頭が 0 */
   beatAt(now = this.now): number {
     return stepAt(this.clock, now) / 4;
+  }
+  /** 入力やリリースの瞬間だけ光らせる。BGM の拍はレーン下の拍の点で表示する。 */
+  actionPulse(now: number): boolean {
+    const step = Math.floor(stepAt(this.clock, now));
+    const accent = this.accents.get(step);
+    return !!accent && accent !== 'wait' && accent !== 'pickup' && now - msAt(this.clock, step) < 65;
   }
   noteMs(k: number): { start: number; end: number } {
     return { start: this.start[k]!, end: this.end[k]! };
