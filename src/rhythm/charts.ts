@@ -9,7 +9,7 @@
 //   r  連打の始まり（太鼓の達人の黄色い音符。区間の中で何回でも叩く）
 //   =  前の h / b / r を伸ばす（次の小節の頭から書けば、小節をまたいで伸ばせる）
 import { ST, bonusAttempts, durations, lunchTopics, stages, type RoundType } from '../data';
-import { STEPS_PER_BAR, msAt, type Clock } from './conductor';
+import { STEPS_PER_BAR, STEPS_PER_BEAT, msAt, type Clock } from './conductor';
 
 export type NoteKind = 'tap' | 'wait' | 'hold' | 'bow' | 'roll';
 export type RhythmAccent = NoteKind | 'release' | 'pickup';
@@ -48,8 +48,10 @@ export interface Chart {
   stage: number;
   bpm: number;
   swing: number;
-  /** 小節ごとのセクション名。0 は 'count'（カウント）、最後は 'end'（締めの一打） */
+  /** 伴奏の並び。見本の小節では、次の本番と同じセクションを先に演奏する。 */
   sections: string[];
+  /** 最初の裏拍を含むパターンを 1 小節先に聴かせる。ここに判定する音符は置かない。 */
+  listen?: { bar: number; steps: number[] };
   notes: Note[];
   cues: Cue[];
 }
@@ -132,7 +134,25 @@ export class ChartBuilder {
   }
 
   build(): Chart {
-    return { stage: this.stage, bpm: this.bpm, swing: this.swing, sections: [...this.sections, 'end'], notes: this.notes, cues: this.cues };
+    const chart: Chart = { stage: this.stage, bpm: this.bpm, swing: this.swing, sections: [...this.sections, 'end'], notes: this.notes, cues: this.cues };
+    const firstOffbeat = this.notes.find(note => note.kind === 'tap' && note.step % STEPS_PER_BEAT !== 0);
+    if (!firstOffbeat) return chart;
+    const bar = Math.floor(firstOffbeat.step / STEPS_PER_BAR);
+    const from = bar * STEPS_PER_BAR;
+    const to = from + STEPS_PER_BAR;
+    // 小節をまたぐ長押しの途中には見本を挟まない。
+    if (this.notes.some(note => note.step < from && note.end > from)) return chart;
+
+    chart.listen = {
+      bar,
+      steps: this.notes.filter(note => note.kind === 'tap' && note.step >= from && note.step < to).map(note => note.step),
+    };
+    chart.notes = this.notes.map(note => note.step < from ? note : {
+      ...note,
+      step: note.step + STEPS_PER_BAR,
+      end: note.end + STEPS_PER_BAR,
+    });
+    return chart;
   }
 }
 
@@ -371,7 +391,8 @@ export function chartClock(chart: Chart, origin: number): Clock {
 export const LEAD_MS = 400;
 /** ステージ全体の長さ（ms）。締めの小節の半分まで */
 export function chartDurationMs(chart: Chart): number {
-  return msAt(chartClock(chart, LEAD_MS), (chart.sections.length - 1) * STEPS_PER_BAR + 8);
+  const endBar = chart.sections.length - (chart.listen ? 0 : 1);
+  return msAt(chartClock(chart, LEAD_MS), endBar * STEPS_PER_BAR + 8);
 }
 /** ステージ紹介の見本に使う合図（pose が一致する最初の合図） */
 export function demoCue(chart: Chart, pose: number): Cue {

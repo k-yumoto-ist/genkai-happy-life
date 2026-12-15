@@ -24,6 +24,8 @@ export interface BandRequest {
   startPosition?: number;
   /** 小節ごとのセクション名（'count' はカウント、'end' は締め） */
   form: readonly string[];
+  /** この小節を見本と本番で 2 回演奏する。 */
+  listenBar?: number;
   /** form をくり返す */
   loop: boolean;
   /** この区間はハイハットだけにする（空気が凍った） */
@@ -206,7 +208,7 @@ export class Band {
     const earliest = Math.max(req.startPosition ?? -Infinity, (ctx.currentTime - zero) * 1000 - 10);
     const horizon = (ctx.currentTime - zero) * 1000 + LOOKAHEAD_MS;
     this.nextStep = Math.max(this.nextStep, Math.ceil(stepAt(clock, earliest)));
-    const total = req.form.length * STEPS_PER_BAR;
+    const total = (req.form.length + (req.listenBar === undefined ? 0 : 1)) * STEPS_PER_BAR;
     while (msAt(clock, this.nextStep) <= horizon) {
       if (!req.loop && this.nextStep >= total) break;
       const ms = msAt(clock, this.nextStep);
@@ -229,7 +231,8 @@ export class Band {
   private scheduleStep(ctx: AudioContext, req: BandRequest, step: number, ms: number, when: number): void {
     const bar = Math.floor(step / STEPS_PER_BAR);
     const s = step % STEPS_PER_BAR;
-    const at = sectionAt(req.form, bar, req.loop);
+    const musicBar = req.listenBar !== undefined && bar > req.listenBar ? bar - 1 : bar;
+    const at = sectionAt(req.form, musicBar, req.loop);
     if (!at) return;
     // 伴奏と同じ予約時刻に鳴らす。演出で伴奏を絞っても操作の目印は残す。
     const accent = req.accents?.get(step);

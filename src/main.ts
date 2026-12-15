@@ -10,7 +10,7 @@ import {
 } from './draw';
 import { audio, type SongName } from './audio';
 import { stageSongs } from './audio/songs';
-import { barMs, beatPhase } from './rhythm/conductor';
+import { barMs, beatPhase, msAt } from './rhythm/conductor';
 import { chartDurationMs, chartFor, demoCue, extraReplayMs, noteCount, playBudgetMs, type Cue } from './rhythm/charts';
 import { RhythmGame, hitWindow, roundCue, type Reaction as NoteReaction, type Round, type ScoreAcc, type Timing } from './rhythm/engine';
 
@@ -391,6 +391,7 @@ function tick(): void {
       audioZero: audio.stage.audioZero,
       startPosition: audio.stage.startPosition,
       form: game.chart.sections,
+      listenBar: game.chart.listen?.bar,
       loop: false,
       thin: game.thin,
       accents: game.accents,
@@ -417,7 +418,8 @@ function updateButton(): void {
   let spec = '';
   let beat = '';
   if (finishAt >= 0 || game.done) label = 'ステージ終了！';
-  else if (q.preview) label = '次：' + cue;
+  else if (game.listening(now)) label = 'まず聴く';
+  else if (q.preview) label = game.chart.listen?.bar === 1 ? '次：まず聴く' : '次：' + cue;
   else {
     label = cue + '！';
     let wait = r.type === 'choice' && !r.go;
@@ -747,7 +749,9 @@ function finishBonus(): void {
 /** 押した */
 function down(event: Event): void {
   if (state !== 'play' || !game || game.held || finishAt >= 0) return;
-  const hit = game.down(inputNow(event));
+  const now = inputNow(event);
+  if (game.listening(now)) return;
+  const hit = game.down(now);
   flush();
   // どの音符にも当たらない空振りも、0.1 秒以内に音で返す
   if (!hit && !audio.band.ghost()) sound(300, 0.03, 'triangle');
@@ -1668,9 +1672,12 @@ function drawPanel(now: number): void {
   const q = game.timing(ln);
   const beat = game.beatAt(ln);
   const lane = difficulty.lane;
+  const listening = game.listening(ln);
   const cue = roundCue(idx, r);
   // 上の行: 指示
-  if (q.preview) {
+  if (listening) {
+    T('聴く → 次の小節で同じリズム', 320, y0 + (lane ? 15 : 25), lane ? 20 : 24, gold);
+  } else if (q.preview) {
     const n = Math.max(1, Math.min(4, Math.floor(beat) + 1));
     T(`${'・'.repeat(n - 1)}${n}`, 320, y0 + (lane ? 15 : 22), lane ? 22 : 32, gold);
     if (!lane) T('最初：' + cue, 320, y0 + 50, 20, '#d5cbe2');
@@ -1691,6 +1698,14 @@ function drawPanel(now: number): void {
     R(0, ly, 640, lh, '#3a3150');
     R(jx - 2, ly - 3, 4, lh + 6, game.actionPulse(ln) ? gold : paper);
     const xOf = (ms: number) => jx + (ms - ln) * pxPerMs;
+    if (listening) {
+      for (const step of game.chart.listen?.steps ?? []) {
+        const x = xOf(msAt(game.clock, step));
+        if (x < jx - 12) continue;
+        C(x, cy, 9, ink);
+        C(x, cy, 7, gold);
+      }
+    }
     for (let k = 0; k < game.n; k++) {
       const st = game.noteState(k);
       if (st === 'ok' || st === 'miss') continue;
